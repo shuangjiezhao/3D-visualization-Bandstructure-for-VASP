@@ -1,7 +1,7 @@
 
 # 3D Band Structure Workflow for VASP
 
-This repository provides a complete Python-based workflow to generate and visualize **3D band structure surfaces** from **VASP** simulations. It is especially useful for large supercells (such as graphene + COF systems), where accurate resolution of small band gaps and Dirac cone features is critical.
+This repository provides a complete Python-based workflow to generate and visualize **band structure surfaces in 3D plot** from **VASP** simulations. It is especially useful for large supercells (such as graphene + COF systems), where accurate resolution of small band gaps and Dirac cone features is critical.
 
 ---
 

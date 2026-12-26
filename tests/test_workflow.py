@@ -122,34 +122,62 @@ def test_ticks_and_labels(tmp_path):
     assert all(float(text) == pytest.approx(t) for t in [ticks(-0.31, 0.47)] for text, t in zip(labels(t, 1), t))
 
 
+def drawn_corners(v, elev=25, azim=45):
+    """Draw the plot and return the axes and the corners of the valence and conduction surfaces"""
+    surfaces, collection = [], v["Poly3DCollection"]
+
+    def record(polygons, **kwargs):
+        surfaces.append(np.concatenate(polygons))
+        return collection(polygons, **kwargs)
+    v["Poly3DCollection"] = record
+    ax = v["plt"].figure().add_subplot(111, projection="3d")
+    with contextlib.redirect_stdout(io.StringIO()):
+        v["setup_publication_subplot"](ax, elev, azim)
+    return ax, surfaces
+
+
 def test_drawn_surface_keeps_the_tip_and_the_ranges(tmp_path):
     kx, ky = mesh(12, 12)
     v, printed = visualize(tmp_path, kx, ky, valence(kx, ky), -valence(kx, ky), INTERPOLATION_FACTOR=40,
                            KX_RANGE=(0.0, 0.3), Z_RANGE=(-0.9, 0.9))
-    drawn = {}
-    ax = v["plt"].figure().add_subplot(111, projection="3d")
-    plot_surface = ax.plot_surface
-
-    def record(x, y, z, **kwargs):
-        drawn.setdefault("surfaces", []).append((x, z))
-        return plot_surface(x, y, z, **kwargs)
-    ax.plot_surface = record
-    v["setup_publication_subplot"](ax, 25, 45)
-    x, z = drawn["surfaces"][0]
+    ax, (corners, _) = drawn_corners(v)
+    x, z = corners[:, 0], corners[:, 2]
     assert x.min() == 0 and x.max() <= 0.3 + 1e-9
-    assert np.nanmax(z) == pytest.approx(-0.5, abs=1e-6)
-    assert np.nanmin(z) >= -0.9
+    assert z.max() == pytest.approx(-0.5, abs=1e-6)
+    assert z.min() >= -0.9
     assert ax.get_xlabel() == v["K_LABELS"][0]
+
+
+def test_surfaces_are_cut_exactly_at_the_limits(tmp_path):
+    kx, ky = mesh(12, 12)
+    v, _ = visualize(tmp_path, kx, ky, valence(kx, ky), -valence(kx, ky), Z_RANGE=(-0.9, 0.9))
+    ax, (valence_corners, conduction_corners) = drawn_corners(v)
+    assert valence_corners[:, 2].min() == -0.9
+    assert conduction_corners[:, 2].max() == 0.9
+    # Zooming in cuts the surfaces again, along all three axes
+    limits = (0.1, 0.15), (0.05, 0.3), (-0.8, 0.8)
+    corners = np.concatenate([
+        np.concatenate(polygons) for polygons in
+        (cut_cells(v, band, limits) for band in ax.band_data)])
+    low, high = np.array(limits).T
+    assert np.all(corners >= low - 1e-12) and np.all(corners <= high + 1e-12)
+    assert corners[:, 0].min() == 0.1 and corners[:, 0].max() == 0.15
+
+
+def cut_cells(v, band, limits):
+    polygons = []
+    v["Poly3DCollection"] = lambda cells, **kwargs: polygons.extend(cells)
+    v["make_surface"](limits=limits, **band)
+    return polygons
 
 
 def test_colors_span_the_drawn_energies(tmp_path):
     kx, ky = mesh(5, 5)
-    v, _ = visualize(tmp_path, kx, ky, valence(kx, ky), -valence(kx, ky))
-    full = np.array([-7.0, -0.7, -0.1])
-    norm = v["color_range"](np.array([np.nan, -0.7, -0.1]), full)
-    assert (norm.vmin, norm.vmax) == (-0.7, -0.1)
-    norm = v["color_range"](np.full(3, np.nan), full)
-    assert (norm.vmin, norm.vmax) == (-7.0, -0.1)
+    v, _ = visualize(tmp_path, kx, ky, valence(kx, ky), -valence(kx, ky), Z_RANGE=(-0.8, 0.8))
+    norm = v["color_range"](np.array([-7.0, np.nan, -0.1]))
+    assert (norm.vmin, norm.vmax) == (-0.8, -0.1)
+    norm = v["color_range"](np.array([-7.0, -5.0]))
+    assert (norm.vmin, norm.vmax) == (-7.0, -5.0)
 
 
 def test_example_figures(tmp_path):

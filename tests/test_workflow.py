@@ -145,7 +145,7 @@ def test_drawn_surface_keeps_the_tip_and_the_ranges(tmp_path):
     assert x.min() == 0 and x.max() <= 0.3 + 1e-9
     assert z.max() == pytest.approx(-0.5, abs=1e-6)
     assert z.min() >= -0.9
-    assert ax.get_xlabel() == v["K_LABELS"][0]
+    assert ax.get_xlabel() == v["K_LABELS"]["fractional"][0]
 
 
 def test_surfaces_are_cut_exactly_at_the_limits(tmp_path):
@@ -178,6 +178,64 @@ def test_colors_span_the_drawn_energies(tmp_path):
     assert (norm.vmin, norm.vmax) == (-0.8, -0.1)
     norm = v["color_range"](np.array([-7.0, -5.0]))
     assert (norm.vmin, norm.vmax) == (-7.0, -5.0)
+
+
+A = 2.46  # graphene
+GRAPHENE = f"graphene\n1.0\n {A} 0 0\n {-A / 2} {A * np.sqrt(3) / 2} 0\n 0 0 20\nC\n2\n"
+GEOMETRY = f"# graphene\nlattice_vector {A} 0 0\nlattice_vector {-A / 2} {A * np.sqrt(3) / 2} 0\nlattice_vector 0 0 20\n"
+
+
+def round_cone(kx, ky):
+    """Cone around K = (1/3, 1/3) that is round in 1/Å, with fractional kx and ky"""
+    dx, dy = kx - 1 / 3, ky - 1 / 3
+    return 4 * np.pi / (np.sqrt(3) * A) * np.sqrt(dx**2 + dy**2 + dx * dy)
+
+
+@pytest.mark.parametrize("name, text", [
+    ("POSCAR", GRAPHENE),
+    ("POSCAR", GRAPHENE.replace("\n1.0\n", f"\n{-A**2 * np.sqrt(3) / 2 * 20}\n")),  # scale given as volume
+    ("geometry.in", GEOMETRY),
+])
+def test_axes_in_inverse_angstrom_show_a_round_cone(tmp_path, name, text):
+    (tmp_path / name).write_text(text)
+    lines = np.linspace(0.2, 0.2 + 4 / 15, 9)  # K is on a mesh point
+    kx, ky = np.meshgrid(lines, lines)
+    cone = round_cone(kx, ky)
+    v, _ = visualize(tmp_path, kx, ky, -cone, cone, SMOOTHING_METHOD=0, INTERPOLATION_FACTOR=1, Z_RANGE=None)
+    ax = v["setup_publication_subplot"](v["plt"].figure().add_subplot(111, projection="3d"), 25, 45)
+
+    band = ax.band_data[1]
+    tip = np.unravel_index(np.argmin(band["band"]), band["band"].shape)
+    k_tip = np.array([band["kx"][tip], band["ky"][tip]])
+    assert np.linalg.norm(k_tip) == pytest.approx(4 * np.pi / (3 * A), abs=1e-5)  # 1.703 1/Å
+    assert np.hypot(band["kx"] - k_tip[0], band["ky"] - k_tip[1]) == pytest.approx(band["band"], abs=1e-5)
+
+    # One 1/Å has the same length along both axes
+    box = ax._box_aspect
+    assert np.ptp(ax.get_xlim()) / box[0] == pytest.approx(np.ptp(ax.get_ylim()) / box[1])
+    assert "Å" in ax.get_xlabel()
+
+
+def test_fractional_axes_without_a_lattice_or_on_request(tmp_path):
+    kx, ky = mesh(5, 5)
+    v, printed = visualize(tmp_path, kx, ky, valence(kx, ky), -valence(kx, ky))
+    assert v["B_VECTORS"] is None and "no POSCAR or geometry.in" in printed
+    (tmp_path / "POSCAR").write_text(GRAPHENE)
+    v, _ = visualize(tmp_path, kx, ky, valence(kx, ky), -valence(kx, ky), K_UNITS="fractional")
+    assert v["B_VECTORS"] is None
+    ax = v["setup_publication_subplot"](v["plt"].figure().add_subplot(111, projection="3d"), 25, 45)
+    assert ax.band_data[0]["kx"].max() == 0.5
+
+
+def test_k_ranges_stay_fractional_in_inverse_angstrom(tmp_path):
+    (tmp_path / "POSCAR").write_text(GRAPHENE)
+    kx, ky = mesh(11, 11)
+    v, _ = visualize(tmp_path, kx, ky, valence(kx, ky), -valence(kx, ky), KX_RANGE=(0.0, 0.3), KY_RANGE=(0.0, 0.2))
+    ax = v["setup_publication_subplot"](v["plt"].figure().add_subplot(111, projection="3d"), 25, 45)
+    band = ax.band_data[0]
+    k = np.stack((band["kx"], band["ky"]), axis=-1) @ np.linalg.inv(v["B_VECTORS"])
+    assert k[..., 0].max() == pytest.approx(0.3) and k[..., 1].max() == pytest.approx(0.2)
+    assert len(ax.k_labels) == 2  # Gamma is marked
 
 
 def test_example_figures(tmp_path):
@@ -243,6 +301,14 @@ def test_files_of_different_runs_are_refused(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="different runs"):
         kpoints_grid.main()
     assert not (tmp_path / "KX.grd").exists()
+
+
+def test_cartesian_kpoints_become_fractional(tmp_path, monkeypatch):
+    write_eigenval(tmp_path / "EIGENVAL", 6, BANDS, (BANDS < 0) * 1.0, ispin=1)
+    (tmp_path / "KPOINTS").write_text("test\n2\nCartesian\n0 0 0 1\n0.2 0.3 0 1\n")
+    monkeypatch.chdir(tmp_path)
+    kpoints_grid.main()
+    assert np.loadtxt("KX.grd") == pytest.approx([0, 0.5]) and np.loadtxt("KY.grd") == pytest.approx([0, 0])
 
 
 # ---------- kpoints_gui_weighted.py ----------

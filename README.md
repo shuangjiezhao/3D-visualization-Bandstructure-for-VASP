@@ -38,9 +38,10 @@ python3 kpoints_gui_weighted.py
 
 - Define `kx`, `ky`, and `kz` grid dimensions (e.g., `20×20×1`)
 - Add **refined sampling** around high-symmetry points (e.g., Γ, K, or M) — useful for capturing Dirac cones or flat bands
-- Option to **weight k-points** (for denser sampling in select regions) or generate a **uniform grid**
-- Preview k-point grid before export
-- Export a standard VASP-compatible `KPOINTS` file with weighted or uniform entries
+- The cone k-range can be k values (`0.29,0.36` around K) or distances from the center (`-0.04,0.04`)
+- To read off a gap at K, include K itself: use a range centered on it, such as `-0.04,0.04`, and an odd k-density
+- `K` means (1/3, 1/3), which is right when the in-plane lattice vectors are 120° apart. For 60° cells, K is at (1/3, 2/3) and the tool cannot refine there yet
+- Export a VASP-compatible `KPOINTS` file and show a plot of the k-points
 
 📄 **Output:** A `KPOINTS` file to be used directly in a VASP run.
 
@@ -69,11 +70,13 @@ python3 kpoints_grid.py
 
 ### 📦 Outputs:
 
-- `KX.grd`, `KY.grd`: Meshgrid of reciprocal-space k-points
+- `KX.grd`, `KY.grd`: k-points in fractional coordinates (multiples of the reciprocal lattice vectors b1 and b2, not Å⁻¹)
 - `BAND_HOMO.grd`: Energy values of the HOMO band at each k-point
 - `BAND_LUMO.grd`: Energy values of the LUMO band at each k-point
 
-✅ If `FERMI_ENERGY` is provided, the energies are shifted relative to the Fermi level.
+✅ If `FERMI_ENERGY` is provided, the energies are shifted relative to the Fermi level. Without it, the script warns and writes absolute energies.
+
+HOMO and LUMO are found by counting electrons. This works for normal, spin-polarized (`ISPIN = 2`) and spin-orbit runs. For spin-polarized runs, both spins are counted together.
 
 ---
 
@@ -95,6 +98,9 @@ This script loads the `.grd` files and produces 2D and 3D visualizations of the 
 - Detection of band gap size and location
 - Visualization of Dirac cone behavior or flat band regions
 - Optional export or saving of plots
+- Without a display (for example on a cluster), the figures are saved to files instead
+
+The surfaces are interpolated between the computed k-points. The script prints the band gap at the computed k-points and the gap of the drawn surfaces. Report the first one.
 
 ---
 
@@ -103,7 +109,7 @@ This script loads the `.grd` files and produces 2D and 3D visualizations of the 
 Install dependencies:
 
 ```bash
-pip install numpy matplotlib pyvista
+pip install numpy scipy matplotlib
 ```
 
 Also requires:
@@ -120,9 +126,18 @@ Also requires:
 | `EIGENVAL` | VASP output containing band energies |
 | `FERMI_ENERGY` | Optional file containing the Fermi level |
 | `kpoints_grid.py` | Extracts band surfaces from VASP output |
-| `KX.grd`, `KY.grd` | 2D meshgrid of k-point coordinates |
+| `KX.grd`, `KY.grd` | Fractional k-point coordinates, one per line |
 | `BAND_HOMO.grd`, `BAND_LUMO.grd` | Band energies at each k-point |
 | `visualization.py` | Visualizes the band surfaces as 2D/3D plots |
+
+---
+
+## ✅ Tests
+
+```bash
+pip install pytest
+python3 -m pytest tests
+```
 
 ---
 

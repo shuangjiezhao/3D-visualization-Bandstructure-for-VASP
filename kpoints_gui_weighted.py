@@ -31,6 +31,39 @@ def remove_duplicates(kpoints, tolerance=1e-8):
     _, idx = np.unique(rounded, axis=0, return_index=True)
     return kpoints[np.sort(idx)]
 
+# Fractional coordinates of the high-symmetry points of a hexagonal cell whose
+# in-plane lattice vectors are 120 degrees apart
+CENTER_COORDS = {
+    "G": (0.0, 0.0),
+    "K": (1/3, 1/3),
+    "M": (0.5, 0.0),
+}
+
+def cone_axes(dirac_center, cone_density, cone_range):
+    """Return the kx values, the ky values and the center of the refined region.
+
+    cone_range is either k values, used for both kx and ky (0.29,0.36 around K), or distances
+    from the center (-0.04,0.04).
+    """
+    dirac_center = dirac_center.upper()
+    if dirac_center not in CENTER_COORDS:
+        raise ValueError(f"Unknown cone center '{dirac_center}'. Use G, K or M.")
+    cx, cy = CENTER_COORDS[dirac_center]
+    r_min, r_max = map(float, cone_range.split(","))
+    if r_min >= r_max:
+        raise ValueError("The cone k-range must be given as min,max")
+
+    if not r_min <= cx <= r_max and r_min <= 0 <= r_max:
+        # Distances from the center
+        return (np.linspace(cx + r_min, cx + r_max, cone_density),
+                np.linspace(cy + r_min, cy + r_max, cone_density), (cx, cy))
+
+    # k values. For M the region is around (0.5, 0.5), which is also an M point.
+    if not r_min <= cx <= r_max:
+        print(f"Warning: the cone k-range {cone_range} does not contain {dirac_center} (k = {cx:.4f}).")
+    values = np.linspace(r_min, r_max, cone_density)
+    return values, values, (cx, cx)
+
 def generate_kpoints(header_line, kx_range, ky_range, kz_value, output_file, 
                     dirac_center=None, cone_density=None, cone_range=None):
     """Generate k-points mesh with optional Dirac cone enhancement."""
@@ -53,27 +86,24 @@ def generate_kpoints(header_line, kx_range, ky_range, kz_value, output_file,
     kpoints = np.stack((kx_grid.flatten(), ky_grid.flatten(), kz_flat), axis=1)
 
     # Add Dirac cone enhancement if specified
-    if dirac_center and cone_density and cone_range:
-        center_coords = {
-            "G": (0.0, 0.0),
-            "K": (1/3, 1/3),
-            "M": (0.5, 0.0),
-        }
-        
-        dirac_center = dirac_center.upper()
-        if dirac_center in center_coords:
-            cx, cy = center_coords[dirac_center]
-            r_min, r_max = map(float, cone_range.split(","))
-            
-            # Generate extra points around Dirac cone
-            extra_kx = np.linspace(r_min, r_max, cone_density)
-            extra_ky = np.linspace(r_min, r_max, cone_density)
-            ex_kx_grid, ex_ky_grid = np.meshgrid(extra_kx, extra_ky)
-            ex_kz_flat = np.full_like(ex_kx_grid.flatten(), kz_value)
-            extra_kpoints = np.stack((ex_kx_grid.flatten(), ex_ky_grid.flatten(), ex_kz_flat), axis=1)
-            
-            # Combine base and extra points
-            kpoints = np.vstack((kpoints, extra_kpoints))
+    cone_settings = (dirac_center, cone_density, cone_range)
+    if any(cone_settings) and not all(cone_settings):
+        raise ValueError("Fill in all three cone fields (center, k-density, k-range), or none of them")
+    if all(cone_settings):
+        # Generate extra points around Dirac cone
+        extra_kx, extra_ky, center = cone_axes(dirac_center, cone_density, cone_range)
+        ex_kx_grid, ex_ky_grid = np.meshgrid(extra_kx, extra_ky)
+        ex_kz_flat = np.full_like(ex_kx_grid.flatten(), kz_value)
+        extra_kpoints = np.stack((ex_kx_grid.flatten(), ex_ky_grid.flatten(), ex_kz_flat), axis=1)
+
+        # Combine base and extra points
+        kpoints = np.vstack((kpoints, extra_kpoints))
+
+        # The gap at the cone tip can only be read off if the tip itself is calculated
+        distance = np.abs(kpoints[:, :2] - np.array(center)).max(axis=1).min()
+        if distance > 1e-6:
+            print(f"Note: {dirac_center.upper()} itself is not in the mesh, so a gap there can come out too large. "
+                  "To include it, use a range centered on it and an odd k-density.")
 
     # Remove duplicates
     kpoints = remove_duplicates(kpoints)

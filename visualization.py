@@ -530,11 +530,11 @@ cmap_vbm = plt.cm.Blues_r
 cmap_cbm = plt.cm.Reds
 
 def create_ticks(data_min, data_max, step=None):
-    """Ticks at multiples of step, or at round values if step is None or gives fewer than 3 ticks"""
+    """Ticks at multiples of step, or at round values if step is None or does not give 3 to 16 ticks"""
     if step is not None:
         first = int(np.ceil(data_min / step - 1e-6))
         last = int(np.floor(data_max / step + 1e-6))
-        if last - first >= 2:
+        if 2 <= last - first <= 15:
             return np.arange(first, last + 1) * step
     tolerance = 1e-6 * (data_max - data_min)
     ticks = MaxNLocator(nbins=5, steps=[1, 2, 2.5, 5, 10]).tick_values(data_min, data_max)
@@ -554,6 +554,11 @@ def set_ticks(ax, kx_limits, ky_limits, z_limits):
     ax.set_xticks(kx_ticks, format_ticks(kx_ticks, 1))
     ax.set_yticks(ky_ticks, format_ticks(ky_ticks, 1))
     ax.set_zticks(z_ticks, format_ticks(z_ticks, Z_TICK_DECIMALS))
+
+def color_range(drawn, full):
+    """Spread the colors over the energies that are drawn, not over those cut off by Z_RANGE"""
+    band = full if np.all(np.isnan(drawn)) else drawn
+    return mpl.colors.Normalize(np.nanmin(band), np.nanmax(band))
 
 def select_drawn_lines(lines, limits, stride, keep):
     """Indices of the grid lines to draw: every stride-th line in range, the last one, and those in keep"""
@@ -661,13 +666,13 @@ def setup_publication_subplot(ax, elev, azim, show_xlabel=True, view_name=""):
     # Plot surfaces with standard matplotlib rendering
     surf_vbm = ax.plot_surface(kx_plot, ky_plot, VBM_drawn, 
                               cmap=cmap_vbm,
-                              vmin=np.nanmin(VBM_plot), vmax=np.nanmax(VBM_plot),
+                              norm=color_range(VBM_drawn, VBM_plot),
                               clip_on=True,  # Clip to axis boundaries
                               **plot_params)
     
     surf_cbm = ax.plot_surface(kx_plot, ky_plot, CBM_drawn, 
                               cmap=cmap_cbm,
-                              vmin=np.nanmin(CBM_plot), vmax=np.nanmax(CBM_plot),
+                              norm=color_range(CBM_drawn, CBM_plot),
                               clip_on=True,  # Clip to axis boundaries
                               **plot_params)
     

@@ -118,6 +118,7 @@ def test_ticks_and_labels(tmp_path):
     assert labels(ticks(-0.5, 0.7, 0.2), 1) == ["-0.4", "-0.2", "0.0", "0.2", "0.4", "0.6"]
     assert labels(ticks(-0.5, 0.5, 0.25), 1) == ["-0.50", "-0.25", "0.00", "0.25", "0.50"]
     assert len(ticks(0.28, 0.38, 0.1)) >= 3
+    assert len(ticks(-8, 8, 0.3)) <= 16
     assert all(float(text) == pytest.approx(t) for t in [ticks(-0.31, 0.47)] for text, t in zip(labels(t, 1), t))
 
 
@@ -139,6 +140,16 @@ def test_drawn_surface_keeps_the_tip_and_the_ranges(tmp_path):
     assert np.nanmax(z) == pytest.approx(-0.5, abs=1e-6)
     assert np.nanmin(z) >= -0.9
     assert ax.get_xlabel() == v["K_LABELS"][0]
+
+
+def test_colors_span_the_drawn_energies(tmp_path):
+    kx, ky = mesh(5, 5)
+    v, _ = visualize(tmp_path, kx, ky, valence(kx, ky), -valence(kx, ky))
+    full = np.array([-7.0, -0.7, -0.1])
+    norm = v["color_range"](np.array([np.nan, -0.7, -0.1]), full)
+    assert (norm.vmin, norm.vmax) == (-0.7, -0.1)
+    norm = v["color_range"](np.full(3, np.nan), full)
+    assert (norm.vmin, norm.vmax) == (-7.0, -0.1)
 
 
 def test_example_figures(tmp_path):

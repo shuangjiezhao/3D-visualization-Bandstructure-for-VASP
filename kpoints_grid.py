@@ -3,8 +3,8 @@
 Writes KX.grd, KY.grd, BAND_HOMO.grd and BAND_LUMO.grd from the KPOINTS and EIGENVAL files of a
 VASP run. All four files keep the k-point order of the run.
 
-KX.grd and KY.grd hold the coordinates as they are in KPOINTS: fractional, that is, multiples of the
-reciprocal lattice vectors b1 and b2. Energies are in eV, relative to the value in FERMI_ENERGY.
+KX.grd and KY.grd hold fractional coordinates, that is, multiples of the reciprocal lattice vectors
+b1 and b2. Energies are in eV, relative to the value in FERMI_ENERGY.
 """
 
 import os
@@ -30,8 +30,9 @@ def parse_kpoints_file(filename="KPOINTS"):
     if kpoint_count == 0 or mode[:1].lower() == 'l':
         raise ValueError("KPOINTS does not list the k-points one by one")
     if mode[:1].lower() in ('c', 'k'):
-        print("Note: KPOINTS is in Cartesian coordinates, so KX.grd and KY.grd are too (units of 2*pi/SCALE).")
-        print("      Change K_LABELS in visualization.py to match.")
+        # EIGENVAL always lists fractional coordinates, which visualization.py needs
+        print("KPOINTS is in Cartesian coordinates. Taking the fractional ones from EIGENVAL.")
+        return read_eigenval()['kpoints']
 
     kpoints = []
     for i in range(start_line, start_line + kpoint_count):
